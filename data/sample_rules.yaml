@@ -1,0 +1,201 @@
+# 医保审核规则示例
+# 规则来源：参考《国家基本医疗保险、工伤保险和生育保险药品目录》及地方医保政策
+# 规则格式说明：
+#   id: 唯一标识
+#   name: 规则名称（中文）
+#   category: 规则类别（drug_fee/drug_ratio/frequency/contraindication/diagnosis_mismatch/high_cost/service_fee）
+#   condition: 条件表达式（支持 ${field_name} 字段引用，比较运算符：>、<、>=、<=、==、!=）
+#   priority: 优先级（1-10，数字越大优先级越高）
+#   deduction_type: 扣款类型（ratio/fixed/percentage/reject）
+#   deduction_amount: 扣款金额或比例（deduction_type 为 fixed 时为绝对值，为 percentage 时为比例 0-1，为 ratio 时为百分比数值）
+#   description: 规则描述
+#   suggestion: 整改建议
+
+rules:
+  # ========== 药占比类规则 ==========
+  - id: rule_001
+    name: 药占比超限预警
+    category: drug_ratio
+    condition: "(${drug_fee} / ${total_fee}) > 0.30"
+    priority: 8
+    deduction_type: percentage
+    deduction_amount: 0.15
+    description: 药品费用占住院总费用比例超过30%，触发预警
+    suggestion: 建议降低药占比至30%以下，加强合理用药管理
+
+  - id: rule_002
+    name: 辅助用药占比过高
+    category: drug_ratio
+    condition: "(${drug_fee} / ${total_fee}) > 0.50"
+    priority: 9
+    deduction_type: percentage
+    deduction_amount: 0.30
+    description: 药品费用占住院总费用比例超过50%，判定为辅助用药过度使用
+    suggestion: 建议停止非必要辅助用药，优化药品结构
+
+  # ========== 频次限制规则 ==========
+  - id: rule_003
+    name: 抗菌药物频次超限
+    category: frequency
+    condition: "${antibiotic_days} > 14"
+    priority: 7
+    deduction_type: fixed
+    deduction_amount: 500
+    description: 住院期间抗菌药物使用天数超过14天
+    suggestion: 建议评估抗菌药物使用必要性，适时停药
+
+  - id: rule_004
+    name: 注射剂使用频次异常
+    category: frequency
+    condition: "${injection_days} > 10"
+    priority: 6
+    deduction_type: fixed
+    deduction_amount: 300
+    description: 注射剂使用天数超过10天，需审核是否合理
+    suggestion: 建议评估是否可转换为口服制剂
+
+  # ========== 超适应症规则 ==========
+  - id: rule_005
+    name: 药品适应症不符
+    category: contraindication
+    condition: "(${diagnosis_code} in ['J06.9', 'J20.9']) and (${high_cost_drug_used} == True)"
+    priority: 9
+    deduction_type: percentage
+    deduction_amount: 0.50
+    description: 诊断为普通感冒但使用了高成本药品，存在超适应症用药嫌疑
+    suggestion: 建议补充适应症审批或更换替代药品
+
+  # ========== 主诊断不匹配规则 ==========
+  - id: rule_006
+    name: 主诊断与手术操作不匹配
+    category: diagnosis_mismatch
+    condition: "(${diagnosis_code} not in ['C00', 'C01', 'C02'])"
+    priority: 8
+    deduction_type: percentage
+    deduction_amount: 0.40
+    description: 手术操作与主诊断不匹配，疑似挂靠项目
+    suggestion: 建议核实手术操作与诊断的匹配性，必要时修改诊断
+
+  - id: rule_007
+    name: 诊疗项目与诊断不匹配
+    category: diagnosis_mismatch
+    condition: "(${major_procedure_count} > 5) and (${total_fee} > 50000)"
+    priority: 7
+    deduction_type: percentage
+    deduction_amount: 0.25
+    description: 诊疗项目过多且总费用过高，可能存在过度医疗
+    suggestion: 建议审核诊疗项目的合理性
+
+  # ========== 超高额预警规则 ==========
+  - id: rule_008
+    name: 单次住院超高额预警
+    category: high_cost
+    condition: "${total_fee} > 100000"
+    priority: 9
+    deduction_type: percentage
+    deduction_amount: 0.20
+    description: 单次住院总费用超过10万元，触发高额费用预警
+    suggestion: 建议提交详细费用说明及诊疗依据
+
+  - id: rule_009
+    name: 重点耗材使用超限
+    category: high_cost
+    condition: "${material_fee} > 50000"
+    priority: 8
+    deduction_type: percentage
+    deduction_amount: 0.25
+    description: 耗材费用超过5万元，需审核耗材使用合理性
+    suggestion: 建议评估高值耗材使用的必要性
+
+  # ========== 服务类规则 ==========
+  - id: rule_010
+    name: 医疗服务费占比异常
+    category: service_fee
+    condition: "(${service_fee} / ${total_fee}) > 0.40"
+    priority: 5
+    deduction_type: percentage
+    deduction_amount: 0.10
+    description: 医疗服务费用占比超过40%
+    suggestion: 建议核实医疗服务项目的计费准确性
+
+  # ========== 拒付类规则（最严重） ==========
+  - id: rule_011
+    name: 虚假结算标记
+    category: reject
+    condition: "(${total_fee} == 0) or (${settlement_date} is None)"
+    priority: 10
+    deduction_type: reject
+    deduction_amount: 1.0
+    description: 结算数据异常（总费用为0或结算日期缺失），疑似虚假结算
+    suggestion: 请核查结算记录的真实性
+
+  - id: rule_012
+    name: 重复结算检测
+    category: frequency
+    condition: "(${record_id} in ['DUP001', 'DUP002', 'DUP003'])"
+    priority: 10
+    deduction_type: reject
+    deduction_amount: 1.0
+    description: 该记录ID与历史记录重复，疑似重复结算
+    suggestion: 请核实结算记录的唯一性
+
+  # ========== 复合条件规则 ==========
+  - id: rule_013
+    name: 药品与诊疗项目联合异常
+    category: drug_ratio
+    condition: "(${drug_fee} > 30000) and (${procedure_count} > 20)"
+    priority: 8
+    deduction_type: percentage
+    deduction_amount: 0.35
+    description: 高药费且诊疗项目过多，组合异常
+    suggestion: 建议核查药品与诊疗项目的联合使用合理性
+
+  - id: rule_014
+    name: 住院天数异常
+    category: service_fee
+    condition: "${hospital_days} > 30"
+    priority: 6
+    deduction_type: fixed
+    deduction_amount: 800
+    description: 住院天数超过30天，需审核长期住院合理性
+    suggestion: 建议评估患者继续住院的必要性
+
+  # ========== 中医类规则 ==========
+  - id: rule_015
+    name: 中药使用占比异常
+    category: drug_ratio
+    condition: "((${tcm_fee} / ${drug_fee}) > 0.6) and (${drug_fee} > 10000)"
+    priority: 5
+    deduction_type: percentage
+    deduction_amount: 0.20
+    description: 中药费用占药品费用比例超过60%，需审核中药使用合理性
+    suggestion: 建议核实中药处方的必要性
+
+# 规则互斥关系配置
+# 互斥规则对：同时命中的话需要人工复核
+mutually_exclusive:
+  - [rule_003, rule_004]  # 抗菌药物和注射剂频次同时超限
+
+# 规则分类映射（用于报告展示）
+categories:
+  drug_ratio:
+    name: 药占比相关
+    color: "#e74c3c"
+  frequency:
+    name: 频次限制
+    color: "#f39c12"
+  contraindication:
+    name: 适应症不符
+    color: "#9b59b6"
+  diagnosis_mismatch:
+    name: 诊断不匹配
+    color: "#3498db"
+  high_cost:
+    name: 超高额预警
+    color: "#1abc9c"
+  service_fee:
+    name: 服务费用异常
+    color: "#34495e"
+  reject:
+    name: 拒付风险
+    color: "#c0392b"

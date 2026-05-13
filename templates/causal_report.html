@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>医保扣款因果追溯报告 - {{ record.record_id }}</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: #f5f6fa;
+            color: #2c3e50;
+            line-height: 1.6;
+        }
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+
+        .header {
+            background: linear-gradient(135deg, #3498db, #2980b9);
+            color: white;
+            padding: 30px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 12px rgba(52, 152, 219, 0.3);
+        }
+        .header h1 { font-size: 24px; margin-bottom: 10px; }
+        .header .subtitle { opacity: 0.9; font-size: 14px; }
+
+        .card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+        .card-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #2c3e50;
+            margin-bottom: 15px;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 10px;
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+        .info-item { background: #f8f9fa; padding: 12px 15px; border-radius: 8px; }
+        .info-label { font-size: 12px; color: #7f8c8d; margin-bottom: 4px; text-transform: uppercase; }
+        .info-value { font-size: 16px; font-weight: 600; color: #2c3e50; }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: 600;
+            color: white;
+        }
+        .badge-pass { background: #27ae60; }
+        .badge-deduct { background: #f39c12; }
+        .badge-reject { background: #e74c3c; }
+
+        .graph-container { overflow-x: auto; padding: 20px; background: #f8f9fa; border-radius: 8px; }
+
+        .node-list { display: flex; flex-direction: column; gap: 15px; }
+        .node-item {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            transition: transform 0.2s;
+        }
+        .node-item:hover { transform: translateX(4px); }
+        .node-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .node-name { font-weight: 600; color: #2c3e50; font-size: 16px; }
+        .node-confidence { background: #3498db; color: white; padding: 2px 10px; border-radius: 10px; font-size: 12px; }
+        .node-body p { margin: 4px 0; font-size: 14px; color: #555; }
+        .node-impact strong { color: #e74c3c; }
+
+        .summary-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
+        .stat-item {
+            text-align: center;
+            padding: 15px;
+            background: linear-gradient(135deg, #3498db, #2980b9);
+            border-radius: 8px;
+            color: white;
+        }
+        .stat-value { font-size: 28px; font-weight: 700; }
+        .stat-label { font-size: 12px; opacity: 0.9; }
+
+        .action-section { background: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 15px; }
+        .action-item { padding: 8px 0; border-bottom: 1px solid rgba(0,0,0,0.1); }
+        .action-item:last-child { border-bottom: none; }
+
+        .footer {
+            text-align: center;
+            color: #95a5a6;
+            font-size: 12px;
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #eee;
+        }
+
+        /* Tree visualization */
+        .tree-container { padding: 20px; }
+        .tree-level { display: flex; justify-content: center; gap: 20px; margin-bottom: 30px; }
+        .tree-node {
+            background: white;
+            border: 2px solid #3498db;
+            border-radius: 8px;
+            padding: 10px 15px;
+            min-width: 120px;
+            text-align: center;
+            position: relative;
+        }
+        .tree-node.root { border-color: #3498db; background: #e8f4fc; }
+        .tree-node.intermediate { border-color: #f39c12; background: #fef9e7; }
+        .tree-node.leaf { border-color: #e74c3c; background: #fdedec; }
+        .tree-node.pass { border-color: #27ae60; background: #eafaf1; }
+        .tree-node-name { font-weight: 600; font-size: 14px; color: #2c3e50; }
+        .tree-node-impact { font-size: 12px; color: #e74c3c; margin-top: 4px; }
+        .tree-node-confidence { font-size: 10px; color: #7f8c8d; }
+
+        .tree-connector {
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            width: 2px;
+            height: 20px;
+            background: #7f8c8d;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📋 医保扣款因果追溯报告</h1>
+            <div class="subtitle">生成时间: {{ graph.trace_date }}</div>
+        </div>
+
+        <!-- 结算记录信息 -->
+        <div class="card">
+            <div class="card-title">📄 结算记录信息</div>
+            <div class="info-grid">
+                <div class="info-item">
+                    <div class="info-label">记录ID</div>
+                    <div class="info-value">{{ record.record_id }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">患者ID</div>
+                    <div class="info-value">{{ record.patient_id }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">医院编码</div>
+                    <div class="info-value">{{ record.hospital_code }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">诊断编码</div>
+                    <div class="info-value">{{ record.diagnosis_code }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">手术编码</div>
+                    <div class="info-value">{{ record.surgery_code or 'N/A' }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">结算日期</div>
+                    <div class="info-value">{{ record.settlement_date }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">总费用</div>
+                    <div class="info-value">{{ "%.2f"|format(record.total_fee) }} 元</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">药品费用</div>
+                    <div class="info-value">{{ "%.2f"|format(record.drug_fee) }} 元</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">材料费用</div>
+                    <div class="info-value">{{ "%.2f"|format(record.material_fee) }} 元</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">服务费用</div>
+                    <div class="info-value">{{ "%.2f"|format(record.service_fee) }} 元</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">药占比</div>
+                    <div class="info-value">{{ "%.1f"|format(record.drug_ratio * 100 if record.drug_ratio else 0) }}%</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">扣款金额</div>
+                    <div class="info-value" style="color: #e74c3c;">{{ "%.2f"|format(record.deduction_amount) }} 元</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">审核结果</div>
+                    <div class="info-value">
+                        <span class="badge badge-{{ record.audit_result.value.lower() }}">
+                            {% if record.audit_result.value == 'PASS' %}通过
+                            {% elif record.audit_result.value == 'DEDUCT' %}部分扣款
+                            {% elif record.audit_result.value == 'REJECT' %}全额拒付
+                            {% else %}{{ record.audit_result.value }}
+                            {% endif %}
+                        </span>
+                    </div>
+                </div>
+                {% if record.rejection_reason %}
+                <div class="info-item" style="grid-column: 1 / -1;">
+                    <div class="info-label">拒款原因</div>
+                    <div class="info-value">{{ record.rejection_reason }}</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- 追溯统计 -->
+        <div class="card">
+            <div class="card-title">📊 追溯统计</div>
+            <div class="summary-stats">
+                <div class="stat-item">
+                    <div class="stat-value">{{ "%.2f"|format(graph.total_deduction) }}</div>
+                    <div class="stat-label">总扣款金额 (元)</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">{{ summary.total_nodes - 1 if summary.total_nodes > 1 else 0 }}</div>
+                    <div class="stat-label">命中规则数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">{{ "%.1f"|format(summary.confidence) }}%</div>
+                    <div class="stat-label">置信度</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 因果链路图 (SVG) -->
+        <div class="card">
+            <div class="card-title">🔗 因果链路图</div>
+            <div class="graph-container">
+                <svg viewBox="0 0 900 450" style="width: 100%; height: auto; max-height: 500px;">
+                    {% for node in svg_nodes %}
+                    <g transform="translate({{ node.x }}, {{ node.y }})"
+                       class="node-group"
+                       data-node-id="{{ node.node_id }}">
+                        <rect x="-90" y="-30" width="180" height="60" rx="10"
+                              fill="{{ node.color }}" stroke="#2c3e50" stroke-width="2"/>
+                        <text x="0" y="-8" text-anchor="middle" fill="white"
+                              font-size="13" font-weight="600">
+                            {{ node.rule_name[:18] }}
+                        </text>
+                        <text x="0" y="10" text-anchor="middle" fill="white"
+                              font-size="11">
+                            {{ "%.0f"|format(node.deduction_impact) }}元
+                        </text>
+                        <text x="0" y="24" text-anchor="middle" fill="rgba(255,255,255,0.8)"
+                              font-size="9">
+                            {{ "%.0f"|format(node.confidence) }}%
+                        </text>
+                    </g>
+                    {% if node.parent_id %}
+                    <line x1="{{ node.parent_x }}" y1="{{ node.parent_y }}"
+                          x2="{{ node.x }}" y2="{{ node.y }}"
+                          stroke="#7f8c8d" stroke-width="2"/>
+                    {% endif %}
+                    {% endfor %}
+                </svg>
+            </div>
+        </div>
+
+        <!-- 规则命中详情 -->
+        <div class="card">
+            <div class="card-title">📋 规则命中详情</div>
+            <div class="node-list">
+                {% for node in graph.nodes %}
+                {% if node.node_type != 'ROOT' %}
+                <div class="node-item" style="border-left: 4px solid {{ node.node_color }};">
+                    <div class="node-header">
+                        <span class="node-name">{{ node.rule_name }}</span>
+                        <span class="node-confidence">{{ "%.1f"|format(node.confidence) }}%</span>
+                    </div>
+                    <div class="node-body">
+                        <p class="node-reason">{{ node.hit_reason }}</p>
+                        <p class="node-impact">扣款影响: <strong>{{ "%.2f"|format(node.deduction_impact) }} 元</strong></p>
+                        {% if node.rule_id %}
+                        <p class="node-rule-id">规则ID: {{ node.rule_id }}</p>
+                        {% endif %}
+                        {% if node.suggested_action %}
+                        <p class="node-action">建议: {{ node.suggested_action }}</p>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- 整改建议 -->
+        <div class="card">
+            <div class="card-title">💡 整改建议</div>
+            <div class="action-section">
+                {% set has_actions = false %}
+                {% for node in graph.nodes %}
+                    {% if node.node_type != 'ROOT' and node.suggested_action and node.deduction_impact > 0 %}
+                        {% set has_actions = true %}
+                        <div class="action-item">
+                            <strong>{{ node.rule_name }}</strong>: {{ node.suggested_action }}
+                            <span style="color: #e74c3c;">（影响金额: {{ "%.2f"|format(node.deduction_impact) }} 元）</span>
+                        </div>
+                    {% endif %}
+                {% endfor %}
+                {% if not has_actions %}
+                <p>暂无需要整改的项目。</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>医保扣款因果追溯引擎 | Medical Insurance Causal Tracer v0.1.0</p>
+            <p>本报告仅供参考，实际处理请遵循相关规定</p>
+        </div>
+    </div>
+</body>
+</html>
